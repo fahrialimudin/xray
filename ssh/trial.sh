@@ -8,15 +8,15 @@ domen=`cat /etc/xray/domain`
 else
 domen=`cat /etc/v2ray/domain`
 fi
-portsshws=`cat ~/log-install.txt | grep -w "SSH Websocket" | cut -d: -f2 | awk '{print $1}'`
-wsssl=`cat /root/log-install.txt | grep -w "SSH SSL Websocket" | cut -d: -f2 | awk '{print $1}'`
+portsshws=$(grep -w "SSH Websocket" /root/log-install.txt | cut -d: -f2 | sed 's/^ *//')
+wsssl=$(grep -w "SSH SSL Websocket" /root/log-install.txt | cut -d: -f2 | sed 's/^ *//')
 
 clear
 IP=$(curl -sS ifconfig.me);
 ossl=`cat /root/log-install.txt | grep -w "OpenVPN" | cut -f2 -d: | awk '{print $6}'`
-opensh=`cat /root/log-install.txt | grep -w "OpenSSH" | cut -f2 -d: | awk '{print $1}'`
-db=`cat /root/log-install.txt | grep -w "Dropbear" | cut -f2 -d: | awk '{print $1,$2}'`
-ssl="$(cat ~/log-install.txt | grep -w "Stunnel4" | cut -d: -f2)"
+opensh=$(grep -w "OpenSSH" /root/log-install.txt | cut -d: -f2 | sed 's/^ *//')
+db=$(grep -w "Dropbear" /root/log-install.txt | cut -d: -f2 | sed 's/^ *//')
+ssl=$(grep -w "Stunnel4" /root/log-install.txt | cut -d: -f2 | sed 's/^ *//')
 sqd="$(cat ~/log-install.txt | grep -w "Squid" | cut -d: -f2)"
 
 OhpSSH=`cat /root/log-install.txt | grep -w "OHP SSH" | cut -d: -f2 | awk '{print $1}'`
@@ -55,10 +55,10 @@ echo -e "SSL/TLS    : $ssl"
 echo -e "UDPGW      : 7100-7400"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e "Payload WSS"
-echo -e "GET wss://isi_bug_disini HTTP/1.1[crlf]Host: ${domen}[crlf]Upgrade: websocket[crlf][crlf]"
+echo -e "GET wss://isi_bug_disini/ HTTP/1.1[crlf]Host: ${domen}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e "Payload WS"
-echo -e "GET / HTTP/1.1[crlf]Host: $domen[crlf]Upgrade: websocket[crlf][crlf]"
+echo -e "GET / HTTP/1.1[crlf]Host: $domen[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 
 else
@@ -80,10 +80,10 @@ echo -e "SSL/TLS    : $ssl"
 echo -e "UDPGW      : 7100-7400"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e "Payload WSS"
-echo -e "GET wss://isi_bug_disini HTTP/1.1[crlf]Host: ${domen}[crlf]Upgrade: websocket[crlf][crlf]"
+echo -e "GET wss://isi_bug_disini/ HTTP/1.1[crlf]Host: ${domen}[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e "Payload WS"
-echo -e "GET / HTTP/1.1[crlf]Host: $domen[crlf]Upgrade: websocket[crlf][crlf]"
+echo -e "GET / HTTP/1.1[crlf]Host: $domen[crlf]Upgrade: websocket[crlf]Connection: Upgrade[crlf][crlf]"
 echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 fi
 echo ""

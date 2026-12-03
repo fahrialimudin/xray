@@ -1,95 +1,71 @@
 #!/bin/bash
-# =========================================
-# Auther  : fahrialimudin
-# =========================================
 RED='\033[0;31m'
 NC='\033[0m'
 GREEN='\033[0;32m'
-ORANGE='\033[0;33m'
-BLUE='\033[0;34m'
-PURPLE='\033[0;35m'
-CYAN='\033[0;36m'
-LIGHT='\033[0;37m'
 y="\033[0;1;37m"
 wh="\033[0m"
-# Getting
-MYIP=$(wget -qO- ipv4.icanhazip.com);
-echo "Checking VPS"
 clear
 echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 echo -e "$y            DNS CHANGER$wh"
 echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
-dnsfile="/root/dns"
-if test -f "$dnsfile"; then
-udns=$(cat /root/dns)
-echo -e ""
-echo -e "Active DNS : $udns"
+if [ -f "/root/dns" ]; then
+    echo -e "\nActive Custom DNS : $(cat /root/dns)"
+else
+    echo -e "\nCurrent DNS : $(grep '^nameserver' /etc/resolv.conf | awk '{print $2}' | tr '\n' ' ')"
 fi
 echo -e ""
 echo -e " [\e[36m•1\e[0m] CHANGE DNS"
-echo -e " [\e[36m•2\e[0m] Reset DNS To Default"
+echo -e " [\e[36m•2\e[0m] Reset DNS To Default (8.8.8.8 / 1.1.1.1)"
 echo -e " [\e[36m•3\e[0m] Back To Main Menu"
 echo -e ""
 read -p "Select From Options [ 1 - 3 ] :  " dns
-echo -e ""
 echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
 case $dns in
 1)
-clear
-echo ""
-read -p "Please Insert DNS : " dns1
-if [ -z $dns1 ]; then
-echo ""
-echo "Please Insert DNS !"
-sleep 1
-clear
-dns
-fi
-rm /etc/resolv.conf
-rm /etc/resolvconf/resolv.conf.d/head
-touch /etc/resolv.conf
-touch /etc/resolvconf/resolv.conf.d/head
-echo "$dns1" > /root/dns
-echo "nameserver $dns1" >> /etc/resolv.conf
-echo "nameserver $dns1" >> /etc/resolvconf/resolv.conf.d/head
-systemctl restart resolvconf.service
-echo ""
-echo -e "\e[032;1mDNS $dns1 sucessfully insert in VPS\e[0m"
-echo ""
-cat /etc/resolvconf/resolv.conf.d/head
-sleep 1
-clear
-dns
-;;
+    clear
+    read -p "Please Insert DNS (contoh 1.1.1.1): " dns1
+    if [ -z "$dns1" ]; then
+        echo "Please Insert DNS !"
+        sleep 1
+        m-dns
+        exit
+    fi
+    echo "$dns1" > /root/dns
+    if systemctl is-active systemd-resolved >/dev/null 2>&1; then
+        mkdir -p /etc/systemd/resolved.conf.d
+        printf "[Resolve]\nDNS=%s\nFallbackDNS=8.8.8.8 1.1.1.1\n" "$dns1" > /etc/systemd/resolved.conf.d/99-custom-dns.conf
+        systemctl restart systemd-resolved
+    else
+        printf "nameserver %s\nnameserver 8.8.8.8\n" "$dns1" > /etc/resolv.conf
+    fi
+    echo -e "\e[032;1mDNS $dns1 successfully set in VPS\e[0m"
+    sleep 2
+    m-dns
+    ;;
 2)
-clear
-echo ""
-read -p "Reset To Default DNS [Y/N]: " -e answer
-if [ "$answer" = 'y' ] || [ "$answer" = 'Y' ]; then
-rm /root/dns
-echo ""
-echo -e "[ ${GREEN}INFO${NC} ] Delete Resolv.conf DNS"
-echo "nameserver 8.8.8.8" > /etc/resolv.conf
-sleep 1
-echo -e "[ ${GREEN}INFO${NC} ] Delete Resolv.conf.d/head DNS"
-echo "nameserver 8.8.8.8" > /etc/resolvconf/resolv.conf.d/head
-sleep 1
-else if [ "$answer" = 'n' ] || [ "$answer" = 'N' ]; then
-echo -e ""
-echo -e "[ ${GREEN}INFO${NC} ]  Operation Cancelled By User"
-sleep 1
-fi
-fi
-clear
-dns
-;;
+    clear
+    read -p "Reset To Default DNS [Y/N]: " -e answer
+    if [ "$answer" = 'y' ] || [ "$answer" = 'Y' ]; then
+        rm -f /root/dns /etc/systemd/resolved.conf.d/99-custom-dns.conf
+        if systemctl is-active systemd-resolved >/dev/null 2>&1; then
+            systemctl restart systemd-resolved
+        else
+            printf "nameserver 8.8.8.8\nnameserver 1.1.1.1\n" > /etc/resolv.conf
+        fi
+        echo -e "[ ${GREEN}INFO${NC} ] DNS reset to default"
+    else
+        echo -e "[ ${GREEN}INFO${NC} ] Operation Cancelled"
+    fi
+    sleep 1
+    m-dns
+    ;;
 3)
-clear
-menu
-;;
+    clear
+    menu
+    ;;
 *)
-echo "Please enter an correct number"
-clear
-dns
-;;
+    echo "Please enter a correct number"
+    sleep 1
+    m-dns
+    ;;
 esac

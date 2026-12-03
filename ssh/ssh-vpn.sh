@@ -166,6 +166,16 @@ sed -i '/^Port [0-9]/d' /etc/ssh/sshd_config
 # Set port sesuai kebutuhan: 22 dan 9696
 echo "Port 22" >> /etc/ssh/sshd_config
 echo "Port 9696" >> /etc/ssh/sshd_config
+# Kompatibilitas algoritma SSH lama/baru untuk aplikasi injector (NetMod, HTTP Injector, HTTP Custom, dll)
+mkdir -p /etc/ssh/sshd_config.d
+cat > /etc/ssh/sshd_config.d/99-vpn-compat.conf <<-SSHCOMPAT
+KexAlgorithms +diffie-hellman-group14-sha1,diffie-hellman-group-exchange-sha1
+HostKeyAlgorithms +ssh-rsa
+PubkeyAcceptedAlgorithms +ssh-rsa
+MaxStartups 100:30:200
+AllowTcpForwarding yes
+SSHCOMPAT
+sshd -t || rm -f /etc/ssh/sshd_config.d/99-vpn-compat.conf
 systemctl restart ssh
 
 echo "=== Install Dropbear ==="
@@ -232,15 +242,15 @@ output = /var/log/stunnel4/stunnel.log
 pid = /var/run/stunnel4/stunnel4.pid
 
 [ssh-ssl]
-accept = 222
+accept = 0.0.0.0:222
 connect = 127.0.0.1:22
 
 [dropbear-ssl]
-accept = 777
+accept = 0.0.0.0:777
 connect = 127.0.0.1:109
 
 [ws-stunnel]
-accept = 2096
+accept = 0.0.0.0:2096
 connect = 127.0.0.1:700
 END
 
@@ -278,6 +288,7 @@ apt -y install fail2ban
 mkdir -p /etc/fail2ban
 cat > /etc/fail2ban/jail.local <<-F2B
 [DEFAULT]
+ignoreip  = 127.0.0.1/8 ::1 ${MYIP}
 # Hemat CPU: naikkan interval pengecekan dari 60s ke 300s
 findtime  = 600
 bantime   = 3600
@@ -371,7 +382,6 @@ wget -O delete      "$GHBASE/ssh/delete.sh"
 wget -O autokill    "$GHBASE/ssh/autokill.sh"
 wget -O ceklim      "$GHBASE/ssh/ceklim.sh"
 wget -O tendang     "$GHBASE/ssh/tendang.sh"
-wget -O sshws       "$GHBASE/ssh/sshws.sh"
 wget -O m-system    "$GHBASE/menu/m-system.sh"
 wget -O m-domain    "$GHBASE/menu/m-domain.sh"
 wget -O add-host    "$GHBASE/ssh/add-host.sh"
@@ -385,8 +395,11 @@ wget -O xp          "$GHBASE/ssh/xp.sh"
 wget -O m-dns       "$GHBASE/menu/m-dns.sh"
 wget -O fix-cek     "$GHBASE/ssh/fix-cek.sh"
 
+for _sc in menu m-vmess m-vless running clearcache m-ssws m-trojan m-sshovpn usernew trial renew hapus cek member delete autokill ceklim tendang m-system m-domain add-host certv2ray auto-reboot restart bw m-tcp xp m-dns fix-cek; do
+    sed -i -e 's/\r$//' "/usr/bin/${_sc}" 2>/dev/null || true
+done
 chmod +x menu m-vmess m-vless running clearcache m-ssws m-trojan
-chmod +x m-sshovpn usernew trial renew hapus cek member delete autokill ceklim tendang sshws
+chmod +x m-sshovpn usernew trial renew hapus cek member delete autokill ceklim tendang
 chmod +x m-system m-domain add-host certv2ray speedtest auto-reboot restart bw m-tcp xp m-dns fix-cek
 cd
 

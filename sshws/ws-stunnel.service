@@ -1,6 +1,6 @@
 [Unit]
-Description=SSH Over Websocket-SSL (HTTPS port 443)
-Documentation=https://google.com
+Description=SSH Over Websocket-SSL (port 700 -> HAProxy 443 & Stunnel 2096)
+Documentation=https://github.com/fahrialimudin/xray
 After=network.target nss-lookup.target stunnel4.service
 
 [Service]

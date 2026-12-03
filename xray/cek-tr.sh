@@ -1,7 +1,7 @@
 #!/bin/bash
 RED='\033[0;31m'; NC='\033[0m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 echo "Checking VPS"; clear
-mapfile -t USERS < <(grep '^#&#' /etc/xray/config.json | awk '{print $2}' | sort -u)
+mapfile -t USERS < <(grep '^#! ' /etc/xray/config.json | awk '{print $2}' | sort -u)
 echo "-----------------------------------------"
 echo "---------=[ Trojan User Login - LIVE ]=---------"
 echo "-----------------------------------------"

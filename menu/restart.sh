@@ -14,6 +14,7 @@ echo -e " [\e[36m•5\e[0m] Restart Nginx"
 echo -e " [\e[36m•6\e[0m] Restart Badvpn"
 echo -e " [\e[36m•7\e[0m] Restart XRAY"
 echo -e " [\e[36m•8\e[0m] Restart Websocket"
+echo -e " [\e[36m•9\e[0m] Restart HAProxy (Port 80/443)"
 echo -e ""
 echo -e " [\e[31m•0\e[0m] \e[31mBACK TO MENU\033[0m"
 echo -e ""
@@ -35,6 +36,7 @@ case $Restart in
         systemctl restart fail2ban
         systemctl restart cron
         systemctl restart nginx
+        systemctl restart haproxy
         systemctl restart vnstat
         systemctl restart xray
         pkill badvpn-udpgw 2>/dev/null; sleep 1
@@ -84,6 +86,7 @@ case $Restart in
         clear
         echo -e "[ \033[32mInfo\033[0m ] Restart Nginx"
         systemctl restart nginx
+        systemctl restart haproxy
         echo -e "[ \033[32mok\033[0m ] Nginx Restarted"
         echo ""
         echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
@@ -120,6 +123,16 @@ case $Restart in
         systemctl restart ws-dropbear.service
         systemctl restart ws-stunnel.service
         echo -e "[ \033[32mok\033[0m ] Websocket Restarted"
+        echo ""
+        echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+        read -n 1 -s -r -p "Press any key to back on menu"
+        restart
+        ;;
+        9)
+        clear
+        echo -e "[ \033[32mInfo\033[0m ] Restart HAProxy"
+        systemctl restart haproxy
+        echo -e "[ \033[32mok\033[0m ] HAProxy Restarted"
         echo ""
         echo -e "\e[33m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
         read -n 1 -s -r -p "Press any key to back on menu"

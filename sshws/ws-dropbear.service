@@ -1,6 +1,6 @@
 [Unit]
-Description=Websocket-Dropbear (Internal port 2095)
-Documentation=https://google.com
+Description=Websocket-Dropbear (HTTP port 2095 -> HAProxy 80)
+Documentation=https://github.com/fahrialimudin/xray
 After=network.target nss-lookup.target
 
 [Service]

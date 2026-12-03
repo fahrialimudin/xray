@@ -84,6 +84,19 @@ while IFS= read -r line; do
         FOUND_SSH=1
     fi
 done < <(who | grep pts | grep -v "(:0)")
+# Juga deteksi sesi OpenSSH tunnel-only (notty / /bin/false)
+while IFS= read -r line; do
+    SSH_PID=$(echo "$line" | awk '{print $1}')
+    SSH_USER=$(echo "$line" | awk '{print $2}')
+    [ "$SSH_USER" = "root" ] && continue
+    FROM=$(ss -tnp 2>/dev/null | grep "pid=${SSH_PID}," | awk '{print $5}' | sed 's/\[//g;s/\]//g' | cut -d: -f1 | head -1)
+    [ -z "$FROM" ] && FROM="127.0.0.1"
+    if [ -n "$SSH_USER" ]; then
+        echo "$SSH_PID - $SSH_USER - $FROM (tunnel)"
+        echo -e "\033[0;34m━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\033[0m"
+        FOUND_SSH=1
+    fi
+done < <(ps -eo pid,user,args | grep -E "sshd: [a-zA-Z0-9_]+@notty" | grep -v grep)
 
 if [ $FOUND_SSH -eq 0 ]; then
     echo -e " ${RED}Tidak ada user SSH yang terkoneksi${NC}"

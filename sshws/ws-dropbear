@@ -1,234 +1,208 @@
 #!/usr/bin/python3
-import socket, threading, select, sys, time
+import base64
+import hashlib
+import select
+import socket
+import sys
+import threading
+import time
 
-# Listen di semua interface - port default 2095 (internal, nginx proxy ke 80)
 LISTENING_ADDR = '0.0.0.0'
 LISTENING_PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 2095
+DEFAULT_HOST = sys.argv[2] if len(sys.argv) > 2 else '127.0.0.1:109'
+BUFLEN = 4096 * 8
+IDLE_TIMEOUT = 300
+WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11'
+HTTP_METHODS = (b'GET ', b'POST ', b'HEAD ', b'PUT ', b'DELETE ', b'OPTIONS ', b'PATCH ', b'CONNECT ')
 
-# Pass
-PASS = ''
-
-# CONST
-BUFLEN = 4096 * 4
-TIMEOUT = 60
-DEFAULT_HOST = '127.0.0.1:109'
-RESPONSE = 'HTTP/1.1 101 Switching Protocols\r\nContent-Length: 104857600000\r\n\r\n'
 
 class Server(threading.Thread):
     def __init__(self, host, port):
-        threading.Thread.__init__(self)
+        super().__init__(daemon=True)
         self.running = False
         self.host = host
         self.port = port
-        self.threads = []
-        self.threadsLock = threading.Lock()
-        self.logLock = threading.Lock()
 
     def run(self):
-        self.soc = socket.socket(socket.AF_INET)
+        self.soc = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.soc.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.soc.settimeout(2)
         self.soc.bind((self.host, self.port))
-        self.soc.listen(0)
+        self.soc.listen(256)
         self.running = True
-
         try:
             while self.running:
                 try:
                     c, addr = self.soc.accept()
-                    c.setblocking(1)
+                    c.setblocking(True)
+                    c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 except socket.timeout:
                     continue
-
-                conn = ConnectionHandler(c, self, addr)
-                conn.start()
-                self.addConn(conn)
+                except OSError:
+                    break
+                ConnectionHandler(c, addr).start()
         finally:
             self.running = False
-            self.soc.close()
-
-    def printLog(self, log):
-        self.logLock.acquire()
-        print(log)
-        self.logLock.release()
-
-    def addConn(self, conn):
-        try:
-            self.threadsLock.acquire()
-            if self.running:
-                self.threads.append(conn)
-        finally:
-            self.threadsLock.release()
-
-    def removeConn(self, conn):
-        try:
-            self.threadsLock.acquire()
-            self.threads.remove(conn)
-        finally:
-            self.threadsLock.release()
-
-    def close(self):
-        try:
-            self.running = False
-            self.threadsLock.acquire()
-            threads = list(self.threads)
-            for c in threads:
-                c.close()
-        finally:
-            self.threadsLock.release()
+            try:
+                self.soc.close()
+            except Exception:
+                pass
 
 
 class ConnectionHandler(threading.Thread):
-    def __init__(self, socClient, server, addr):
-        threading.Thread.__init__(self)
-        self.clientClosed = False
-        self.targetClosed = True
-        self.client = socClient
-        self.client_buffer = ''
-        self.server = server
-        self.log = 'Connection: ' + str(addr)
+    def __init__(self, client_sock, addr):
+        super().__init__(daemon=True)
+        self.client = client_sock
+        self.target = None
+        self.addr = addr
 
     def close(self):
-        try:
-            if not self.clientClosed:
-                self.client.shutdown(socket.SHUT_RDWR)
-                self.client.close()
-        except:
-            pass
-        finally:
-            self.clientClosed = True
+        for sock in (self.client, self.target):
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except Exception:
+                    pass
+                try:
+                    sock.close()
+                except Exception:
+                    pass
 
-        try:
-            if not self.targetClosed:
-                self.target.shutdown(socket.SHUT_RDWR)
-                self.target.close()
-        except:
-            pass
-        finally:
-            self.targetClosed = True
+    def read_http_block(self, initial=b''):
+        buf = initial
+        self.client.settimeout(5)
+        while b'\r\n\r\n' not in buf and len(buf) < 16384:
+            try:
+                chunk = self.client.recv(BUFLEN)
+            except socket.timeout:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            if buf.startswith(b'SSH-'):
+                return buf, b'', True
+        idx = buf.find(b'\r\n\r\n')
+        if idx != -1:
+            return buf[:idx + 4], buf[idx + 4:], False
+        return buf, b'', buf.startswith(b'SSH-')
+
+    def parse_headers(self, header_bytes):
+        headers = {}
+        text = header_bytes.decode('utf-8', errors='replace')
+        for line in text.split('\r\n')[1:]:
+            if ':' in line:
+                k, v = line.split(':', 1)
+                headers[k.strip().lower()] = v.strip()
+        return headers
+
+    def connect_target(self, host_port):
+        if ':' in host_port:
+            host, port_s = host_port.rsplit(':', 1)
+            port = int(port_s)
+        else:
+            host, port = host_port, 109
+        info = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)[0]
+        self.target = socket.socket(info[0], info[1], info[2])
+        self.target.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        self.target.settimeout(5)
+        self.target.connect(info[4])
+        self.target.settimeout(None)
+
+    def build_101_response(self, headers):
+        ws_key = headers.get('sec-websocket-key', '')
+        if ws_key:
+            accept = base64.b64encode(
+                hashlib.sha1((ws_key + WS_GUID).encode('utf-8')).digest()
+            ).decode('ascii')
+            return (
+                'HTTP/1.1 101 Switching Protocols\r\n'
+                'Upgrade: websocket\r\n'
+                'Connection: Upgrade\r\n'
+                f'Sec-WebSocket-Accept: {accept}\r\n\r\n'
+            ).encode('ascii')
+        return (
+            'HTTP/1.1 101 Switching Protocols\r\n'
+            'Upgrade: websocket\r\n'
+            'Connection: Upgrade\r\n\r\n'
+        ).encode('ascii')
 
     def run(self):
         try:
-            self.client_buffer = self.client.recv(BUFLEN).decode('utf-8', errors='replace')
+            head_bytes, remainder, is_raw_ssh = self.read_http_block()
+            if not head_bytes:
+                return
 
-            hostPort = self.findHeader(self.client_buffer, 'X-Real-Host')
+            if is_raw_ssh:
+                self.connect_target(DEFAULT_HOST)
+                self.target.sendall(head_bytes)
+                self.client.settimeout(None)
+                self.relay()
+                return
 
-            if hostPort == '':
-                hostPort = DEFAULT_HOST
+            headers = self.parse_headers(head_bytes)
 
-            split = self.findHeader(self.client_buffer, 'X-Split')
+            if 'x-split' in headers or any(remainder.startswith(m) for m in HTTP_METHODS):
+                head2, remainder2, is_raw2 = self.read_http_block(remainder)
+                if not is_raw2 and head2:
+                    headers.update(self.parse_headers(head2))
+                    remainder = remainder2
+                elif is_raw2:
+                    remainder = head2
 
-            if split != '':
-                self.client.recv(BUFLEN)
+            host_port = headers.get('x-real-host', '') or DEFAULT_HOST
+            if not (host_port.startswith('127.0.0.1') or host_port.startswith('localhost')):
+                self.client.sendall(b'HTTP/1.1 403 Forbidden\r\n\r\n')
+                return
 
-            if hostPort != '':
-                passwd = self.findHeader(self.client_buffer, 'X-Pass')
+            self.connect_target(host_port)
+            self.client.sendall(self.build_101_response(headers))
+            if remainder:
+                self.target.sendall(remainder)
 
-                if len(PASS) != 0 and passwd == PASS:
-                    self.method_CONNECT(hostPort)
-                elif len(PASS) != 0 and passwd != PASS:
-                    self.client.send(b'HTTP/1.1 400 WrongPass!\r\n\r\n')
-                elif hostPort.startswith('127.0.0.1') or hostPort.startswith('localhost'):
-                    self.method_CONNECT(hostPort)
-                else:
-                    self.client.send(b'HTTP/1.1 403 Forbidden!\r\n\r\n')
-            else:
-                print('- No X-Real-Host!')
-                self.client.send(b'HTTP/1.1 400 NoXRealHost!\r\n\r\n')
-
-        except Exception as e:
-            self.log += ' - error: ' + str(e)
-            self.server.printLog(self.log)
+            self.client.settimeout(None)
+            self.relay()
+        except Exception:
+            pass
         finally:
             self.close()
-            self.server.removeConn(self)
 
-    def findHeader(self, head, header):
-        aux = head.find(header + ': ')
-
-        if aux == -1:
-            return ''
-
-        aux = head.find(':', aux)
-        head = head[aux+2:]
-        aux = head.find('\r\n')
-
-        if aux == -1:
-            return ''
-
-        return head[:aux]
-
-    def connect_target(self, host):
-        i = host.find(':')
-        if i != -1:
-            port = int(host[i+1:])
-            host = host[:i]
-        else:
-            port = 109
-
-        (soc_family, soc_type, proto, _, address) = socket.getaddrinfo(host, port)[0]
-
-        self.target = socket.socket(soc_family, soc_type, proto)
-        self.targetClosed = False
-        self.target.connect(address)
-
-    def method_CONNECT(self, path):
-        self.log += ' - CONNECT ' + path
-
-        self.connect_target(path)
-        self.client.sendall(RESPONSE.encode())
-        self.client_buffer = ''
-
-        self.server.printLog(self.log)
-        self.doCONNECT()
-
-    def doCONNECT(self):
+    def relay(self):
         socs = [self.client, self.target]
-        count = 0
-        error = False
+        last_activity = time.monotonic()
         while True:
-            count += 1
-            (recv, _, err) = select.select(socs, [], socs, 3)
-            if err:
-                error = True
-            if recv:
-                for in_ in recv:
-                    try:
-                        data = in_.recv(BUFLEN)
-                        if data:
-                            if in_ is self.target:
-                                self.client.send(data)
-                            else:
-                                while data:
-                                    byte = self.target.send(data)
-                                    data = data[byte:]
-                            count = 0
-                        else:
-                            break
-                    except:
-                        error = True
-                        break
-            if count == TIMEOUT:
-                error = True
-            if error:
+            rlist, _, elist = select.select(socs, [], socs, 5)
+            if elist:
                 break
+            if not rlist:
+                if time.monotonic() - last_activity > IDLE_TIMEOUT:
+                    break
+                continue
+            for sock in rlist:
+                try:
+                    data = sock.recv(BUFLEN)
+                except Exception:
+                    return
+                if not data:
+                    return
+                dst = self.target if sock is self.client else self.client
+                try:
+                    dst.sendall(data)
+                except Exception:
+                    return
+                last_activity = time.monotonic()
 
 
 def main():
-    print("\n:-------PythonProxy SSH-WS-------:\n")
-    print("Listening addr: " + LISTENING_ADDR)
-    print("Listening port: " + str(LISTENING_PORT) + "\n")
-    print("Default forward: " + DEFAULT_HOST + "\n")
-    print(":--------------------------------:\n")
+    print(f'WS-Proxy listening on {LISTENING_ADDR}:{LISTENING_PORT} -> {DEFAULT_HOST}', flush=True)
     server = Server(LISTENING_ADDR, LISTENING_PORT)
     server.start()
     while True:
         try:
             time.sleep(2)
         except KeyboardInterrupt:
-            print('Stopping...')
-            server.close()
+            server.running = False
             break
+
 
 if __name__ == '__main__':
     main()
