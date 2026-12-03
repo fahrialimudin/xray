@@ -5,21 +5,41 @@
 # Repo   : https://github.com/fahrialimudin/xray
 # Support: Ubuntu 22.04 LTS & Ubuntu 24.04 LTS
 # ============================================================
-# Suppress semua dialog interaktif apt (Ubuntu 22/24)
+
+# Suppress SEMUA dialog interaktif apt, dpkg, debconf, ucf, needrestart (Ubuntu 22/24)
 export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export UCF_FORCE_CONFFOLD=1
 export NEEDRESTART_MODE=a
 export NEEDRESTART_SUSPEND=1
-if [ -f /etc/needrestart/needrestart.conf ]; then
-    sed -i "s/#\$nrconf{restart} = 'i';/\$nrconf{restart} = 'a';/" /etc/needrestart/needrestart.conf
-    sed -i "s/#\$nrconf{kernelhints} = -1;/\$nrconf{kernelhints} = -1;/" /etc/needrestart/needrestart.conf
+
+if [ -d /etc/needrestart ]; then
+    mkdir -p /etc/needrestart/conf.d
+    cat > /etc/needrestart/conf.d/99-no-prompt.conf << 'NREOF'
+$nrconf{restart} = 'a';
+$nrconf{kernelhints} = 0;
+$nrconf{ucodehints} = 0;
+$nrconf{ui} = 'NeedRestart::UI::stdio';
+NREOF
 fi
+
+if [ -d /etc/apt/apt.conf.d ]; then
+    cat > /etc/apt/apt.conf.d/99-noninteractive << 'APTEOF'
+Dpkg::Options {
+   "--force-confdef";
+   "--force-confold";
+};
+APTEOF
+fi
+
+if command -v debconf-set-selections >/dev/null 2>&1; then
+    echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections 2>/dev/null || true
+    echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections 2>/dev/null || true
+fi
+
 clear
 rm -rf setup.sh
-rm -rf /etc/xray/domain
-rm -rf /etc/v2ray/domain
-rm -rf /etc/xray/scdomain
-rm -rf /etc/v2ray/scdomain
-rm -rf /var/lib/ipvps.conf
+rm -rf /etc/xray/domain /etc/v2ray/domain /etc/xray/scdomain /etc/v2ray/scdomain /var/lib/ipvps.conf
 
 red='\e[1;31m'
 green='\e[0;32m'
@@ -54,56 +74,17 @@ if [ "$(systemd-detect-virt)" == "openvz" ]; then
 fi
 
 localip=$(hostname -I | cut -d\  -f1)
-hst=( `hostname` )
-dart=$(cat /etc/hosts | grep -w `hostname` | awk '{print $2}')
+hst=( $(hostname) )
+dart=$(grep -w "$(hostname)" /etc/hosts | awk '{print $2}')
 if [[ "$hst" != "$dart" ]]; then
     echo "$localip $(hostname)" >> /etc/hosts
 fi
 
-mkdir -p /etc/xray
-mkdir -p /etc/v2ray
-touch /etc/xray/domain
-touch /etc/v2ray/domain
-touch /etc/xray/scdomain
-touch /etc/v2ray/scdomain
-
-echo -e "[ ${BBlue}NOTES${NC} ] Before we go.. "
-sleep 0.5
-echo -e "[ ${BBlue}NOTES${NC} ] I need check your headers first.."
-sleep 0.5
-echo -e "[ ${BGreen}INFO${NC} ] Checking headers"
-sleep 0.5
-totet=$(uname -r)
-REQUIRED_PKG="linux-headers-$totet"
-PKG_OK=$(dpkg-query -W --showformat='${Status}\n' $REQUIRED_PKG 2>/dev/null | grep "install ok installed")
-echo Checking for $REQUIRED_PKG: $PKG_OK
-if [ "" = "$PKG_OK" ]; then
-    echo -e "[ ${BRed}WARNING${NC} ] Try to install ...."
-    apt-get --yes -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install $REQUIRED_PKG >/dev/null 2>&1 || true
-fi
-clear
-
-secs_to_human() {
-    echo "Installation time : $(( ${1} / 3600 )) hours $(( (${1} / 60) % 60 )) minute's $(( ${1} % 60 )) seconds"
-}
-start=$(date +%s)
-ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime
-sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1
-sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1
-
-echo -e "[ ${BGreen}INFO${NC} ] Preparing the install file"
-apt install git curl -y >/dev/null 2>&1
-apt install python3 python3-pip python3-is-python -y >/dev/null 2>&1
-echo -e "[ ${BGreen}INFO${NC} ] Aight good ... installation file is ready"
-sleep 0.5
-echo -ne "[ ${BGreen}INFO${NC} ] Check permission : "
-echo -e "${BGreen}Permission Accepted!${NC}"
-sleep 1
-
-mkdir -p /var/lib/ >/dev/null 2>&1
+mkdir -p /etc/xray /etc/v2ray /var/lib
+touch /etc/xray/domain /etc/v2ray/domain /etc/xray/scdomain /etc/v2ray/scdomain
 echo "IP=" > /var/lib/ipvps.conf
 
-# Ambil spesifikasi OS & VPS user untuk ditampilkan pada banner setup domain
+# Ambil spesifikasi OS & VPS user untuk banner input domain (tanpa menjalankan apt dulu agar 0 popup!)
 OS_NAME=$(grep -E '^PRETTY_NAME=' /etc/os-release 2>/dev/null | cut -d= -f2 | tr -d '"')
 [ -z "$OS_NAME" ] && OS_NAME="$(uname -s) $(uname -r)"
 KERNEL_VER=$(uname -r)
@@ -135,32 +116,25 @@ while true; do
     echo -e "${BYellow}==================================================================${NC}"
     echo -e "${BBlue}                        SETUP DOMAIN VPS                          ${NC}"
     echo -e "${BYellow}------------------------------------------------------------------${NC}"
-    echo -e "  ${BGreen}1.${NC} Use Domain Random / Gunakan Domain Random"
-    echo -e "  ${BGreen}2.${NC} Choose Your Own Domain / Gunakan Domain Sendiri"
-    echo -e "${BYellow}------------------------------------------------------------------${NC}"
     echo -e "  ${BYellow}Info:${NC} Pastikan domain sudah pointing A Record ke IP ${BWhite}${VPS_IP}${NC}"
+    echo -e "  ${BYellow}Tips:${NC} Ketik ${BWhite}random${NC} jika ingin memakai domain random."
     echo -e "${BYellow}------------------------------------------------------------------${NC}"
-    read -rp " Pilih domain yang akan kamu pakai [1/2] : " dns
-    dns="${dns//[[:space:]]/}"
-    if [[ "$dns" == "1" ]]; then
+    read -rp " Masukkan Nama Domain Anda (contoh: sg1.domain.com) : " dom
+    dom="${dom//[[:space:]]/}"
+    if [[ -z "$dom" ]]; then
+        echo -e "${BRed}Domain tidak boleh kosong! Silakan masukkan nama domain Anda.${NC}"
+        sleep 2
+        continue
+    elif [[ "${dom,,}" == "random" || "$dom" == "1" ]]; then
         clear
-        apt install jq curl -y
+        apt-get install -y jq curl >/dev/null 2>&1
         wget -q -O /root/cf "${CDN}/cf" >/dev/null 2>&1
         sed -i -e 's/\r$//' /root/cf
         chmod +x /root/cf
         bash /root/cf | tee /root/install.log
         echo -e "${BGreen}Domain Random Done${NC}"
         break
-    elif [[ "$dns" == "2" ]]; then
-        echo ""
-        read -rp " Masukkan Nama Domain Anda (contoh: sg1.domain.com) : " dom
-        dom="${dom//[[:space:]]/}"
-        if [[ -z "$dom" ]]; then
-            echo -e "${BRed}Domain tidak boleh kosong! Silakan coba lagi.${NC}"
-            sleep 2
-            continue
-        fi
-        mkdir -p /etc/xray /etc/v2ray
+    else
         echo "$dom" > /root/scdomain
         echo "$dom" > /etc/xray/scdomain
         echo "$dom" > /etc/xray/domain
@@ -168,14 +142,31 @@ while true; do
         echo "$dom" > /root/domain
         echo "IP=$dom" > /var/lib/ipvps.conf
         echo -e "${BGreen}Domain tersimpan: ${BWhite}${dom}${NC}"
+        echo -e "${BGreen}Memulai instalasi otomatis sampai selesai...${NC}"
         break
-    else
-        echo -e "${BRed}Pilihan tidak valid! Masukkan angka 1 atau 2.${NC}"
-        sleep 2
     fi
 done
-echo -e "${BGreen}Done!${NC}"
-sleep 2
+sleep 1
+clear
+
+secs_to_human() {
+    echo "Installation time : $(( ${1} / 3600 )) hours $(( (${1} / 60) % 60 )) minute's $(( ${1} % 60 )) seconds"
+}
+start=$(date +%s)
+ln -fs /usr/share/zoneinfo/Asia/Jakarta /etc/localtime
+sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1
+sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1
+
+echo -e "[ ${BGreen}INFO${NC} ] Checking headers & preparing packages (non-interactive)..."
+totet=$(uname -r)
+REQUIRED_PKG="linux-headers-$totet"
+PKG_OK=$(dpkg-query -W --showformat='${Status}\n' "$REQUIRED_PKG" 2>/dev/null | grep "install ok installed")
+if [ "" = "$PKG_OK" ]; then
+    apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install "$REQUIRED_PKG" >/dev/null 2>&1 || true
+fi
+apt-get -y install git curl python3 python3-pip python3-is-python >/dev/null 2>&1
+echo -e "[ ${BGreen}INFO${NC} ] Installation file is ready!"
+sleep 1
 clear
 
 # Install SSH & Setup VPS
@@ -274,10 +265,6 @@ echo "" | tee -a /root/log-install.txt
 rm -f /root/setup.sh /root/ins-xray.sh /root/insshws.sh /root/ssh-vpn.sh >/dev/null 2>&1
 secs_to_human "$(($(date +%s) - ${start}))" | tee -a /root/log-install.txt
 echo ""
-echo -ne "[ ${yell}WARNING${NC} ] reboot now ? (y/n)? "
-read answer
-if [ "$answer" == "${answer#[Yy]}" ]; then
-    exit 0
-else
-    reboot
-fi
+echo -e "[ ${BGreen}DONE${NC} ] Instalasi selesai! VPS akan reboot otomatis dalam 5 detik..."
+sleep 5
+reboot

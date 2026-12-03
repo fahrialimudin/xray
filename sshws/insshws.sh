@@ -1,7 +1,10 @@
 #!/bin/bash
 # Install SSH Websocket - Fixed for Ubuntu 22.04 / 24.04
 export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export UCF_FORCE_CONFFOLD=1
 export NEEDRESTART_MODE=a
+export NEEDRESTART_SUSPEND=1
 clear
 cd
 

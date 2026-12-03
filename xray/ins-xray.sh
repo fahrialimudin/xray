@@ -1,7 +1,13 @@
 #!/bin/bash
 export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export UCF_FORCE_CONFFOLD=1
 export NEEDRESTART_MODE=a
 export NEEDRESTART_SUSPEND=1
+if command -v debconf-set-selections >/dev/null 2>&1; then
+    echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections 2>/dev/null || true
+    echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections 2>/dev/null || true
+fi
 
 MYIP=$(wget -qO- ipv4.icanhazip.com)
 echo "Checking VPS"
@@ -45,6 +51,13 @@ if [ ! -x /usr/local/bin/xray ]; then
     echo -e "[ ${yell}WARNING${NC} ] Retry installing Xray core..."
     bash -c "$(curl -L https://github.com/XTLS/Xray-install/raw/main/install-release.sh)" @ install
 fi
+
+# Kembalikan kepemilikan /var/log/xray & /run/xray ke www-data
+# (Xray-install otomatis membuat user xray:xray dengan mode 700 pada /var/log/xray)
+mkdir -p "$domainSock_dir" /var/log/xray /etc/xray
+touch /var/log/xray/access.log /var/log/xray/error.log /var/log/xray/access2.log /var/log/xray/error2.log
+chown -R www-data:www-data "$domainSock_dir" /var/log/xray
+chmod 755 "$domainSock_dir" /var/log/xray
 
 ## crt xray (Let's Encrypt via acme.sh)
 systemctl stop haproxy nginx 2>/dev/null || true
@@ -629,10 +642,14 @@ backend bk_nginx_h2
 EOF
 
 echo -e "$yell[SERVICE]$NC Restart All service"
+mkdir -p /var/log/xray /run/xray
+chown -R www-data:www-data /var/log/xray /run/xray
+chmod 755 /var/log/xray /run/xray
 systemctl daemon-reload
 sleep 0.5
 echo -e "[ ${green}ok${NC} ] Enable & restart xray, nginx, haproxy, stunnel4"
 systemctl enable xray nginx haproxy stunnel4 runn
+systemctl reset-failed xray 2>/dev/null || true
 systemctl restart xray
 systemctl restart nginx
 systemctl restart haproxy

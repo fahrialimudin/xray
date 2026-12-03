@@ -4,15 +4,35 @@
 # Optimized for 1GB RAM / 1 CPU VPS
 # ==================================================
 
-# Suppress semua dialog interaktif apt (Ubuntu 22/24)
+# Suppress semua dialog interaktif apt, dpkg, debconf, ucf, needrestart (Ubuntu 22/24)
 export DEBIAN_FRONTEND=noninteractive
+export DEBCONF_NONINTERACTIVE_SEEN=true
+export UCF_FORCE_CONFFOLD=1
 export NEEDRESTART_MODE=a
 export NEEDRESTART_SUSPEND=1
 
-# Disable popup "Pending kernel upgrade" dan "Daemons using outdated libraries"
-if [ -f /etc/needrestart/needrestart.conf ]; then
-    sed -i "s/#\$nrconf{restart} = 'i';/\$nrconf{restart} = 'a';/" /etc/needrestart/needrestart.conf
-    sed -i "s/#\$nrconf{kernelhints} = -1;/\$nrconf{kernelhints} = -1;/" /etc/needrestart/needrestart.conf
+if [ -d /etc/needrestart ]; then
+    mkdir -p /etc/needrestart/conf.d
+    cat > /etc/needrestart/conf.d/99-no-prompt.conf << 'NREOF'
+$nrconf{restart} = 'a';
+$nrconf{kernelhints} = 0;
+$nrconf{ucodehints} = 0;
+$nrconf{ui} = 'NeedRestart::UI::stdio';
+NREOF
+fi
+
+if [ -d /etc/apt/apt.conf.d ]; then
+    cat > /etc/apt/apt.conf.d/99-noninteractive << 'APTEOF'
+Dpkg::Options {
+   "--force-confdef";
+   "--force-confold";
+};
+APTEOF
+fi
+
+if command -v debconf-set-selections >/dev/null 2>&1; then
+    echo "iptables-persistent iptables-persistent/autosave_v4 boolean true" | debconf-set-selections 2>/dev/null || true
+    echo "iptables-persistent iptables-persistent/autosave_v6 boolean true" | debconf-set-selections 2>/dev/null || true
 fi
 
 apt dist-upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
